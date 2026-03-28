@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://YOUR-BACKEND-APP.up.railway.app/api/:path*" }
+  ],
+  "buildCommand": "npm install && npm run build",
+  "outputDirectory": "dist"
+}

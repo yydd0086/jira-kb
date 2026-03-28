@@ -1,0 +1,218 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&family=Bitter:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #F5F7FA;
+  color: #28334A;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD2DC;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #A0AEC0;
+}
+
+/* TipTap Editor Styles */
+.ProseMirror {
+  outline: none;
+  min-height: 400px;
+  padding: 24px 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: #28334A;
+}
+
+.ProseMirror p {
+  margin: 0 0 12px 0;
+}
+
+.ProseMirror h1 {
+  font-family: 'Bitter', Georgia, serif;
+  font-size: 2em;
+  font-weight: 700;
+  margin: 32px 0 16px 0;
+  color: #28334A;
+}
+
+.ProseMirror h2 {
+  font-family: 'Bitter', Georgia, serif;
+  font-size: 1.5em;
+  font-weight: 600;
+  margin: 24px 0 12px 0;
+  color: #28334A;
+}
+
+.ProseMirror h3 {
+  font-size: 1.25em;
+  font-weight: 600;
+  margin: 20px 0 8px 0;
+  color: #28334A;
+}
+
+.ProseMirror ul,
+.ProseMirror ol {
+  padding-left: 24px;
+  margin: 12px 0;
+}
+
+.ProseMirror li {
+  margin: 6px 0;
+}
+
+.ProseMirror blockquote {
+  border-left: 4px solid #006680;
+  padding-left: 20px;
+  margin: 20px 0;
+  color: #6B778C;
+  font-style: italic;
+}
+
+.ProseMirror pre {
+  background: #F5F7FA;
+  border-radius: 8px;
+  padding: 16px 20px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  overflow-x: auto;
+  margin: 16px 0;
+}
+
+.ProseMirror code {
+  background: #F5F7FA;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.9em;
+  color: #006680;
+}
+
+.ProseMirror hr {
+  border: none;
+  border-top: 2px solid #E4E9EF;
+  margin: 32px 0;
+}
+
+.ProseMirror a {
+  color: #006680;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ProseMirror p.is-editor-empty:first-child::before {
+  color: #A0AEC0;
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Task list */
+.ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ProseMirror ul[data-type="taskList"] input[type="checkbox"] {
+  margin-top: 6px;
+  cursor: pointer;
+  accent-color: #006680;
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.fade-in {
+  animation: fadeIn 0.25s ease-out;
+}
+
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.slide-in {
+  animation: slideIn 0.3s ease-out;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.slide-up {
+  animation: slideUp 0.35s ease-out;
+}
+
+/* Button base styles */
+@layer components {
+  .btn-primary {
+    @apply bg-primary text-white px-5 py-2.5 rounded-lg font-medium transition-all duration-200;
+    @apply hover:bg-primary-dark hover:shadow-lg active:scale-[0.98];
+  }
+
+  .btn-secondary {
+    @apply bg-white text-text-primary border border-border px-5 py-2.5 rounded-lg font-medium transition-all duration-200;
+    @apply hover:bg-gray-50 hover:border-gray-300 active:scale-[0.98];
+  }
+
+  .btn-ghost {
+    @apply text-text-secondary px-3 py-2 rounded-lg transition-all duration-200;
+    @apply hover:bg-gray-100 hover:text-text-primary;
+  }
+
+  .card {
+    @apply bg-white rounded-xl shadow-card transition-all duration-300;
+    @apply hover:shadow-card-hover;
+  }
+
+  .input {
+    @apply w-full h-11 px-4 border border-border rounded-lg outline-none transition-all duration-200;
+    @apply focus:border-primary focus:ring-2 focus:ring-primary/10;
+  }
+
+  .page-title {
+    font-family: 'Bitter', Georgia, serif;
+    @apply text-3xl font-bold text-text-primary;
+  }
+}
+
+/* Smooth transitions globally */
+* {
+  transition-property: background-color, border-color, color, fill, stroke;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
