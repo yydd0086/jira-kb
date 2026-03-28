@@ -8,11 +8,10 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET || 'jira-kb-secret-change-in-production';
 
-// Middleware
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// Auth middleware
+// ============ MIDDLEWARE ============
 function authenticate(req, res, next) {
   const auth = req.headers.authorization;
   if (!auth || !auth.startsWith('Bearer ')) {
@@ -26,6 +25,40 @@ function authenticate(req, res, next) {
   } catch {
     return res.status(401).json({ error: 'Invalid token' });
   }
+}
+
+// Get user's role in a specific space
+async function getSpaceRole(userId, spaceId) {
+  // Owner has full access
+  const space = await getOne('SELECT owner_id FROM spaces WHERE id = $1', [spaceId]);
+  if (!space) return null;
+  if (space.owner_id === userId) return 'admin';
+
+  // Check space_members
+  const member = await getOne(
+    'SELECT role FROM space_members WHERE space_id = $1 AND user_id = $2',
+    [spaceId, userId]
+  );
+  return member?.role || null;
+}
+
+// Check permission for a space action
+async function requireSpaceAccess(userId, spaceId, requiredRoles = ['admin', 'editor', 'viewer']) {
+  const role = await getSpaceRole(userId, spaceId);
+  if (!role || !requiredRoles.includes(role)) {
+    return false;
+  }
+  return true;
+}
+
+// Check if user can edit pages
+async function canEdit(userId, spaceId) {
+  return requireSpaceAccess(userId, spaceId, ['admin', 'editor']);
+}
+
+// Check if user is admin
+async function isAdmin(userId, spaceId) {
+  return requireSpaceAccess(userId, spaceId, ['admin']);
 }
 
 // ============ AUTH ============
@@ -84,12 +117,23 @@ app.get('/api/auth/me', authenticate, async (req, res) => {
   res.json(user);
 });
 
+// Get all users (for mentioning/inviting)
+app.get('/api/users', authenticate, async (req, res) => {
+  try {
+    const users = await getAll('SELECT id, username, email FROM users ORDER BY username', []);
+    res.json(users);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ============ SPACES ============
 app.get('/api/spaces', authenticate, async (req, res) => {
   try {
     const spaces = await getAll(`
       SELECT s.*, u.username as owner_name,
-        (SELECT COUNT(*) FROM pages WHERE space_id = s.id) as page_count
+        (SELECT COUNT(*) FROM pages WHERE space_id = s.id) as page_count,
+        (SELECT role FROM space_members WHERE space_id = s.id AND user_id = $1) as my_role
       FROM spaces s
       LEFT JOIN users u ON s.owner_id = u.id
       WHERE s.owner_id = $1 OR s.id IN (SELECT space_id FROM space_members WHERE user_id = $1)
@@ -123,7 +167,12 @@ app.get('/api/spaces/:id', authenticate, async (req, res) => {
     WHERE s.id = $1
   `, [req.params.id]);
   if (!space) return res.status(404).json({ error: 'Not found' });
-  res.json(space);
+
+  const hasAccess = await requireSpaceAccess(req.user.id, req.params.id);
+  if (!hasAccess) return res.status(403).json({ error: 'Access denied' });
+
+  const myRole = await getSpaceRole(req.user.id, req.params.id);
+  res.json({ ...space, my_role: myRole });
 });
 
 app.put('/api/spaces/:id', authenticate, async (req, res) => {
@@ -131,7 +180,10 @@ app.put('/api/spaces/:id', authenticate, async (req, res) => {
     const { name, description, icon } = req.body;
     const space = await getOne('SELECT * FROM spaces WHERE id = $1', [req.params.id]);
     if (!space) return res.status(404).json({ error: 'Not found' });
-    if (space.owner_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+
+    if (space.owner_id !== req.user.id) {
+      return res.status(403).json({ error: 'Only owner can update space settings' });
+    }
 
     const result = await query(`
       UPDATE spaces SET
@@ -151,9 +203,136 @@ app.delete('/api/spaces/:id', authenticate, async (req, res) => {
   try {
     const space = await getOne('SELECT * FROM spaces WHERE id = $1', [req.params.id]);
     if (!space) return res.status(404).json({ error: 'Not found' });
-    if (space.owner_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+
+    if (space.owner_id !== req.user.id) {
+      return res.status(403).json({ error: 'Only owner can delete space' });
+    }
 
     await query('DELETE FROM spaces WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============ SPACE MEMBERS ============
+app.get('/api/spaces/:spaceId/members', authenticate, async (req, res) => {
+  try {
+    const space = await getOne('SELECT owner_id FROM spaces WHERE id = $1', [req.params.spaceId]);
+    if (!space) return res.status(404).json({ error: 'Space not found' });
+
+    const hasAccess = await requireSpaceAccess(req.user.id, req.params.spaceId);
+    if (!hasAccess) return res.status(403).json({ error: 'Access denied' });
+
+    // Get owner
+    const owner = await getOne('SELECT id, username, email FROM users WHERE id = $1', [space.owner_id]);
+
+    // Get members
+    const members = await getAll(`
+      SELECT sm.*, u.username, u.email
+      FROM space_members sm
+      JOIN users u ON sm.user_id = u.id
+      WHERE sm.space_id = $1
+      ORDER BY sm.created_at
+    `, [req.params.spaceId]);
+
+    res.json({
+      owner: { ...owner, role: 'admin' },
+      members: members
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/spaces/:spaceId/members', authenticate, async (req, res) => {
+  try {
+    const { email, role = 'editor' } = req.body;
+    if (!email) return res.status(400).json({ error: 'Email required' });
+
+    const space = await getOne('SELECT owner_id FROM spaces WHERE id = $1', [req.params.spaceId]);
+    if (!space) return res.status(404).json({ error: 'Space not found' });
+
+    // Only admin can invite
+    const isAdminUser = await isAdmin(req.user.id, req.params.spaceId);
+    if (!isAdminUser) return res.status(403).json({ error: 'Only admin can invite members' });
+
+    // Can't invite yourself
+    const invitee = await getOne('SELECT id, username, email FROM users WHERE email = $1', [email]);
+    if (!invitee) return res.status(404).json({ error: 'User not found' });
+    if (invitee.id === space.owner_id) return res.status(400).json({ error: 'Owner already has access' });
+
+    // Check if already a member
+    const existing = await getOne(
+      'SELECT id FROM space_members WHERE space_id = $1 AND user_id = $2',
+      [req.params.spaceId, invitee.id]
+    );
+    if (existing) return res.status(400).json({ error: 'User is already a member' });
+
+    // Add member
+    const result = await query(
+      'INSERT INTO space_members (space_id, user_id, role) VALUES ($1, $2, $3) RETURNING *',
+      [req.params.spaceId, invitee.id, role]
+    );
+
+    res.json({ ...result.rows[0], username: invitee.username, email: invitee.email });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/spaces/:spaceId/members/:userId', authenticate, async (req, res) => {
+  try {
+    const { role } = req.body;
+    if (!['admin', 'editor', 'viewer'].includes(role)) {
+      return res.status(400).json({ error: 'Invalid role' });
+    }
+
+    const space = await getOne('SELECT owner_id FROM spaces WHERE id = $1', [req.params.spaceId]);
+    if (!space) return res.status(404).json({ error: 'Space not found' });
+
+    // Only admin can change roles
+    const isAdminUser = await isAdmin(req.user.id, req.params.spaceId);
+    if (!isAdminUser) return res.status(403).json({ error: 'Only admin can change roles' });
+
+    // Can't change owner's role
+    if (req.params.userId === space.owner_id) {
+      return res.status(400).json({ error: "Can't change owner's role" });
+    }
+
+    const result = await query(
+      'UPDATE space_members SET role = $1 WHERE space_id = $2 AND user_id = $3 RETURNING *',
+      [role, req.params.spaceId, req.params.userId]
+    );
+    if (!result.rows[0]) return res.status(404).json({ error: 'Member not found' });
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/spaces/:spaceId/members/:userId', authenticate, async (req, res) => {
+  try {
+    const space = await getOne('SELECT owner_id FROM spaces WHERE id = $1', [req.params.spaceId]);
+    if (!space) return res.status(404).json({ error: 'Space not found' });
+
+    // Only admin or the member themselves can remove
+    const isAdminUser = await isAdmin(req.user.id, req.params.spaceId);
+    const isSelf = req.params.userId === req.user.id;
+    if (!isAdminUser && !isSelf) {
+      return res.status(403).json({ error: 'Permission denied' });
+    }
+
+    // Can't remove owner
+    if (req.params.userId === space.owner_id) {
+      return res.status(400).json({ error: "Can't remove owner" });
+    }
+
+    await query(
+      'DELETE FROM space_members WHERE space_id = $1 AND user_id = $2',
+      [req.params.spaceId, req.params.userId]
+    );
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -163,6 +342,9 @@ app.delete('/api/spaces/:id', authenticate, async (req, res) => {
 // ============ PAGES ============
 app.get('/api/spaces/:spaceId/pages', authenticate, async (req, res) => {
   try {
+    const hasAccess = await requireSpaceAccess(req.user.id, req.params.spaceId);
+    if (!hasAccess) return res.status(403).json({ error: 'Access denied' });
+
     const pages = await getAll(`
       SELECT p.*, u.username as author_name
       FROM pages p LEFT JOIN users u ON p.created_by = u.id
@@ -178,6 +360,11 @@ app.get('/api/spaces/:spaceId/pages', authenticate, async (req, res) => {
 app.post('/api/spaces/:spaceId/pages', authenticate, async (req, res) => {
   try {
     const { title = 'Untitled', parent_id = null, content = '{"type":"doc","content":[{"type":"paragraph"}]}' } = req.body;
+
+    // Check permission
+    const canCreate = await canEdit(req.user.id, req.params.spaceId);
+    if (!canCreate) return res.status(403).json({ error: 'Only editors and admins can create pages' });
+
     const slug = title.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
 
     const result = await query(`
@@ -192,14 +379,19 @@ app.post('/api/spaces/:spaceId/pages', authenticate, async (req, res) => {
 
 app.get('/api/pages/:id', authenticate, async (req, res) => {
   const page = await getOne(`
-    SELECT p.*, u.username as author_name, s.name as space_name
+    SELECT p.*, u.username as author_name, s.name as space_name, s.owner_id
     FROM pages p
     LEFT JOIN users u ON p.created_by = u.id
     LEFT JOIN spaces s ON p.space_id = s.id
     WHERE p.id = $1
   `, [req.params.id]);
   if (!page) return res.status(404).json({ error: 'Not found' });
-  res.json(page);
+
+  const hasAccess = await requireSpaceAccess(req.user.id, page.space_id);
+  if (!hasAccess) return res.status(403).json({ error: 'Access denied' });
+
+  const myRole = await getSpaceRole(req.user.id, page.space_id);
+  res.json({ ...page, my_role: myRole });
 });
 
 app.put('/api/pages/:id', authenticate, async (req, res) => {
@@ -207,6 +399,9 @@ app.put('/api/pages/:id', authenticate, async (req, res) => {
     const { title, content, sort_order, parent_id } = req.body;
     const page = await getOne('SELECT * FROM pages WHERE id = $1', [req.params.id]);
     if (!page) return res.status(404).json({ error: 'Not found' });
+
+    const canUpdate = await canEdit(req.user.id, page.space_id);
+    if (!canUpdate) return res.status(403).json({ error: 'Only editors and admins can edit pages' });
 
     // Save version snapshot
     await query(
@@ -233,6 +428,14 @@ app.delete('/api/pages/:id', authenticate, async (req, res) => {
   try {
     const page = await getOne('SELECT * FROM pages WHERE id = $1', [req.params.id]);
     if (!page) return res.status(404).json({ error: 'Not found' });
+
+    // Only admin or page creator can delete
+    const isAdminUser = await isAdmin(req.user.id, page.space_id);
+    const isCreator = page.created_by === req.user.id;
+    if (!isAdminUser && !isCreator) {
+      return res.status(403).json({ error: 'Permission denied' });
+    }
+
     await query('DELETE FROM pages WHERE id = $1', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
@@ -243,6 +446,12 @@ app.delete('/api/pages/:id', authenticate, async (req, res) => {
 // Version history
 app.get('/api/pages/:id/versions', authenticate, async (req, res) => {
   try {
+    const page = await getOne('SELECT space_id FROM pages WHERE id = $1', [req.params.id]);
+    if (!page) return res.status(404).json({ error: 'Page not found' });
+
+    const hasAccess = await requireSpaceAccess(req.user.id, page.space_id);
+    if (!hasAccess) return res.status(403).json({ error: 'Access denied' });
+
     const versions = await getAll(`
       SELECT pv.*, u.username as author_name
       FROM page_versions pv LEFT JOIN users u ON pv.created_by = u.id
@@ -257,6 +466,12 @@ app.get('/api/pages/:id/versions', authenticate, async (req, res) => {
 
 app.post('/api/pages/:id/versions/:versionId/restore', authenticate, async (req, res) => {
   try {
+    const page = await getOne('SELECT space_id FROM pages WHERE id = $1', [req.params.id]);
+    if (!page) return res.status(404).json({ error: 'Page not found' });
+
+    const canUpdate = await canEdit(req.user.id, page.space_id);
+    if (!canUpdate) return res.status(403).json({ error: 'Permission denied' });
+
     const version = await getOne(
       'SELECT * FROM page_versions WHERE id = $1 AND page_id = $2',
       [req.params.versionId, req.params.id]
@@ -277,12 +492,17 @@ app.get('/api/search', authenticate, async (req, res) => {
   if (!q) return res.json([]);
 
   try {
+    // Search in spaces user has access to
     const results = await getAll(`
       SELECT p.*, s.name as space_name
       FROM pages p
       LEFT JOIN spaces s ON p.space_id = s.id
       WHERE (p.title ILIKE $1 OR p.content::text ILIKE $1)
-      AND (p.space_id IN (SELECT space_id FROM space_members WHERE user_id = $2) OR p.created_by = $2)
+      AND (
+        s.owner_id = $2
+        OR s.id IN (SELECT space_id FROM space_members WHERE user_id = $2)
+        OR p.created_by = $2
+      )
       ORDER BY p.updated_at DESC LIMIT 50
     `, [`%${q}%`, req.user.id]);
     res.json(results);

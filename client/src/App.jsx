@@ -6,6 +6,7 @@ import Register from './pages/Register'
 import Dashboard from './pages/Dashboard'
 import Space from './pages/Space'
 import PageEditor from './pages/PageEditor'
+import Settings from './pages/Settings'
 import Layout from './components/Layout'
 
 function App() {
@@ -23,6 +24,7 @@ function App() {
         <Route path="/" element={token ? <Layout /> : <Navigate to="/login" />}>
           <Route index element={<Dashboard />} />
           <Route path="space/:spaceId" element={<Space />} />
+          <Route path="space/:spaceId/settings" element={<Settings />} />
           <Route path="page/:pageId" element={<PageEditor />} />
         </Route>
       </Routes>
