@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { query, getOne, getAll } from '../db/database.js';
+import { query, getOne, getAll } from '../db/database';
 import { spaceService } from './spaceService.js';
 import type { Page, PageVersion } from '../types/index.js';
 

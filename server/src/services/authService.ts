@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
-import { query, getOne, getAll } from '../db/database.js';
+import { query, getOne, getAll } from '../db/database';
 import type { User, UserPublic, JwtPayload, AuthResponse, PaginatedUsers } from '../types/index.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'jira-kb-secret-change-in-production';

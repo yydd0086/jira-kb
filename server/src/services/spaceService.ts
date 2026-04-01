@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { query, getOne, getAll } from '../db/database.js';
+import { query, getOne, getAll } from '../db/database';
 import type { Space, SpaceMember, SpaceMembersResponse, UserPublic } from '../types/index.js';
 
 // Permission check helpers
