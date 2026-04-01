@@ -3,7 +3,6 @@ import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { query, getOne, getAll } from './db/database.js';
-import { v4 as uuidv4 } from 'uuid';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -62,14 +61,6 @@ async function isAdmin(userId, spaceId) {
   return requireSpaceAccess(userId, spaceId, ['admin']);
 }
 
-// ============ ADMIN MIDDLEWARE ============
-async function requireAdmin(req, res, next) {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Admin access required' });
-  }
-  next();
-}
-
 // ============ AUTH ============
 app.post('/api/auth/register', async (req, res) => {
   try {
@@ -124,85 +115,6 @@ app.get('/api/auth/me', authenticate, async (req, res) => {
   const user = await getOne('SELECT id, username, email, role FROM users WHERE id = $1', [req.user.id]);
   if (!user) return res.status(404).json({ error: 'User not found' });
   res.json(user);
-});
-
-// ============ ADMIN: 用户列表（分页） ============
-app.get('/api/admin/users', authenticate, requireAdmin, async (req, res) => {
-  try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = Math.min(parseInt(req.query.limit) || 20, 100);
-    const offset = (page - 1) * limit;
-    const search = req.query.search || '';
-
-    let whereClause = '';
-    let params = [];
-    if (search) {
-      whereClause = 'WHERE username ILIKE $1 OR email ILIKE $1';
-      params = ['%' + search + '%'];
-    }
-
-    const countRow = await getOne(
-      'SELECT COUNT(*) as total FROM users ' + whereClause,
-      params
-    );
-    const total = parseInt(countRow.total);
-
-    const users = await getAll(
-      'SELECT id, username, email, role, created_at FROM users ' + whereClause + ' ORDER BY created_at DESC LIMIT $2 OFFSET $3',
-      [...params, String(limit), String(offset)]
-    );
-
-    res.json({ users, total, page, limit, pages: Math.ceil(total / limit) });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ============ ADMIN: 更新用户角色 ============
-app.put('/api/admin/users/:id', authenticate, requireAdmin, async (req, res) => {
-  try {
-    const { role } = req.body;
-    if (!['admin', 'editor', 'viewer'].includes(role)) {
-      return res.status(400).json({ error: 'Invalid role' });
-    }
-    if (req.params.id === req.user.id) {
-      return res.status(400).json({ error: 'Cannot change own role' });
-    }
-    await query('UPDATE users SET role = $1 WHERE id = $2', [role, req.params.id]);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ============ ADMIN: 重置用户密码 ============
-app.put('/api/admin/users/:id/password', authenticate, requireAdmin, async (req, res) => {
-  try {
-    const { password } = req.body;
-    if (!password || password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    }
-    const hash = await bcrypt.hash(password, 10);
-    await query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, req.params.id]);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ============ ADMIN: 删除用户 ============
-app.delete('/api/admin/users/:id', authenticate, requireAdmin, async (req, res) => {
-  try {
-    if (req.params.id === req.user.id) {
-      return res.status(400).json({ error: 'Cannot delete yourself' });
-    }
-    await query('DELETE FROM space_members WHERE user_id = $1', [req.params.id]);
-    await query('UPDATE pages SET created_by = $1 WHERE created_by = $2', [req.user.id, req.params.id]);
-    await query('DELETE FROM users WHERE id = $1', [req.params.id]);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
 });
 
 // Get all users (for mentioning/inviting)
@@ -328,128 +240,6 @@ app.get('/api/spaces/:spaceId/members', authenticate, async (req, res) => {
       owner: { ...owner, role: 'admin' },
       members: members
     });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ========== INVITATIONS ==========
-
-// 生成邀请链接（管理员）
-app.post('/api/invites', authenticate, requireAdmin, async (req, res) => {
-  try {
-    const { spaceId, email, role = 'editor' } = req.body;
-    if (!spaceId || !email) {
-      return res.status(400).json({ error: 'spaceId and email are required' });
-    }
-    if (!['admin', 'editor', 'viewer'].includes(role)) {
-      return res.status(400).json({ error: 'Invalid role' });
-    }
-
-    const space = await getOne('SELECT * FROM spaces WHERE id = $1', [spaceId]);
-    if (!space) return res.status(404).json({ error: 'Space not found' });
-
-    const existUser = await getOne('SELECT id FROM users WHERE email = $1', [email]);
-    if (existUser) {
-      const existMember = await getOne(
-        'SELECT id FROM space_members WHERE space_id = $1 AND user_id = $2',
-        [spaceId, existUser.id]
-      );
-      if (existMember) {
-        return res.status(400).json({ error: '该用户已是空间成员' });
-      }
-    }
-
-    const token = uuidv4().replace(/-/g, '').slice(0, 16);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    const id = uuidv4();
-
-    await query(
-      'INSERT INTO invitations (id, space_id, inviter_id, email, role, token, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-      [id, spaceId, req.user.id, email, role, token, expiresAt]
-    );
-
-    const inviteUrl = 'http://localhost:5173/invite/' + token;
-    res.json({ inviteUrl, email, role, spaceName: space.name, expiresAt, token });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 获取我的邀请列表
-app.get('/api/invites', authenticate, requireAdmin, async (req, res) => {
-  try {
-    const invites = await getAll(
-      'SELECT i.*, s.name as space_name, u.username as inviter_name FROM invitations i JOIN spaces s ON i.space_id = s.id JOIN users u ON i.inviter_id = u.id WHERE i.inviter_id = $1 ORDER BY i.created_at DESC',
-      [req.user.id]
-    );
-    res.json(invites);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 验证邀请 token（公开）
-app.get('/api/invites/:token/validate', async (req, res) => {
-  try {
-    const invite = await getOne(
-      'SELECT i.*, s.name as space_name FROM invitations i JOIN spaces s ON i.space_id = s.id WHERE i.token = $1',
-      [req.params.token]
-    );
-    if (!invite) return res.status(404).json({ error: '邀请不存在' });
-    if (invite.used == 1) return res.status(400).json({ error: '邀请已被使用' });
-    if (new Date(invite.expires_at) < new Date()) {
-      return res.status(400).json({ error: '邀请已过期' });
-    }
-    const existUser = await getOne('SELECT id, username FROM users WHERE email = $1', [invite.email]);
-    res.json({
-      email: invite.email,
-      role: invite.role,
-      spaceName: invite.space_name,
-      spaceId: invite.space_id,
-      expiresAt: invite.expires_at,
-      userExists: !!existUser,
-      username: existUser?.username
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 接受邀请（注册+加入空间）
-app.post('/api/invites/:token/accept', async (req, res) => {
-  try {
-    const { username, password } = req.body;
-    if (!username || !password) return res.status(400).json({ error: 'username and password required' });
-
-    const invite = await getOne('SELECT * FROM invitations WHERE token = $1', [req.params.token]);
-    if (!invite) return res.status(404).json({ error: '邀请不存在' });
-    if (invite.used == 1) return res.status(400).json({ error: '邀请已被使用' });
-    if (new Date(invite.expires_at) < new Date()) return res.status(400).json({ error: '邀请已过期' });
-
-    const existUser = await getOne('SELECT id FROM users WHERE email = $1', [invite.email]);
-    if (existUser) return res.status(400).json({ error: '该邮箱已注册，请直接登录' });
-
-    const userId = uuidv4();
-    const hash = bcrypt.hashSync(password, 10);
-    await query(
-      'INSERT INTO users (id, username, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)',
-      [userId, username, invite.email, hash, 'editor']
-    );
-
-    await query(
-      'INSERT INTO space_members (id, space_id, user_id, role) VALUES ($1, $2, $3, $4)',
-      [uuidv4(), invite.space_id, userId, invite.role]
-    );
-    await query('UPDATE invitations SET used = 1 WHERE token = $1', [req.params.token]);
-
-    const token = jwt.sign(
-      { id: userId, username, email: invite.email, role: 'editor' },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-
-    res.json({ token, user: { id: userId, username, email: invite.email, role: 'editor' } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

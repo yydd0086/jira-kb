@@ -3,11 +3,11 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const dbPath = join(__dirname, '../../../data/jira-kb.db');
+const dbPath = join(__dirname, '../../data/jira-kb.db');
 
 // Ensure data directory exists
 import { mkdirSync } from 'fs';
-mkdirSync(join(__dirname, '../../../data'), { recursive: true });
+mkdirSync(join(__dirname, '../../data'), { recursive: true });
 
 const db: DatabaseType = new Database(dbPath);
 db.pragma('journal_mode = WAL');
