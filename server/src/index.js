@@ -3,6 +3,7 @@ import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { query, getOne, getAll } from './db/database.js';
+import { v4 as uuidv4 } from 'uuid';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -61,6 +62,14 @@ async function isAdmin(userId, spaceId) {
   return requireSpaceAccess(userId, spaceId, ['admin']);
 }
 
+// ============ ADMIN MIDDLEWARE ============
+async function requireAdmin(req, res, next) {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
+  next();
+}
+
 // ============ AUTH ============
 app.post('/api/auth/register', async (req, res) => {
   try {
@@ -115,6 +124,85 @@ app.get('/api/auth/me', authenticate, async (req, res) => {
   const user = await getOne('SELECT id, username, email, role FROM users WHERE id = $1', [req.user.id]);
   if (!user) return res.status(404).json({ error: 'User not found' });
   res.json(user);
+});
+
+// ============ ADMIN: 用户列表（分页） ============
+app.get('/api/admin/users', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = Math.min(parseInt(req.query.limit) || 20, 100);
+    const offset = (page - 1) * limit;
+    const search = req.query.search || '';
+
+    let whereClause = '';
+    let params = [];
+    if (search) {
+      whereClause = 'WHERE username ILIKE $1 OR email ILIKE $1';
+      params = ['%' + search + '%'];
+    }
+
+    const countRow = await getOne(
+      'SELECT COUNT(*) as total FROM users ' + whereClause,
+      params
+    );
+    const total = parseInt(countRow.total);
+
+    const users = await getAll(
+      'SELECT id, username, email, role, created_at FROM users ' + whereClause + ' ORDER BY created_at DESC LIMIT $2 OFFSET $3',
+      [...params, String(limit), String(offset)]
+    );
+
+    res.json({ users, total, page, limit, pages: Math.ceil(total / limit) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============ ADMIN: 更新用户角色 ============
+app.put('/api/admin/users/:id', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const { role } = req.body;
+    if (!['admin', 'editor', 'viewer'].includes(role)) {
+      return res.status(400).json({ error: 'Invalid role' });
+    }
+    if (req.params.id === req.user.id) {
+      return res.status(400).json({ error: 'Cannot change own role' });
+    }
+    await query('UPDATE users SET role = $1 WHERE id = $2', [role, req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============ ADMIN: 重置用户密码 ============
+app.put('/api/admin/users/:id/password', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const { password } = req.body;
+    if (!password || password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+    const hash = await bcrypt.hash(password, 10);
+    await query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============ ADMIN: 删除用户 ============
+app.delete('/api/admin/users/:id', authenticate, requireAdmin, async (req, res) => {
+  try {
+    if (req.params.id === req.user.id) {
+      return res.status(400).json({ error: 'Cannot delete yourself' });
+    }
+    await query('DELETE FROM space_members WHERE user_id = $1', [req.params.id]);
+    await query('UPDATE pages SET created_by = $1 WHERE created_by = $2', [req.user.id, req.params.id]);
+    await query('DELETE FROM users WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // Get all users (for mentioning/inviting)
