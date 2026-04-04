@@ -8,13 +8,15 @@ import { useStore } from '../store'
 export default function PageEditor() {
   const { pageId } = useParams()
   const navigate = useNavigate()
-  const { currentPage, fetchPage, updatePage, deletePage, fetchVersions, restoreVersion } = useStore()
+  const { currentPage, fetchPage, fetchSpace, fetchPages, updatePage, deletePage, fetchVersions, restoreVersion, updatePage: storeUpdatePage } = useStore()
   const [title, setTitle] = useState('')
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [versions, setVersions] = useState([])
   const [saving, setSaving] = useState(false)
   const [lastSaved, setLastSaved] = useState(null)
   const [showActions, setShowActions] = useState(false)
+  const [showExport, setShowExport] = useState(false)
+  const [visibility, setVisibility] = useState('team')
 
   const editor = useEditor({
     extensions: [
@@ -28,13 +30,19 @@ export default function PageEditor() {
 
   useEffect(() => {
     if (pageId) {
-      fetchPage(pageId)
+      fetchPage(pageId).then(page => {
+        if (page?.space_id) {
+          fetchSpace(page.space_id)
+          fetchPages(page.space_id)
+        }
+      })
     }
   }, [pageId])
 
   useEffect(() => {
     if (currentPage) {
       setTitle(currentPage.title || '')
+      setVisibility(currentPage.visibility || 'team')
       if (editor && currentPage.content) {
         try {
           const content = typeof currentPage.content === 'string'
@@ -47,6 +55,26 @@ export default function PageEditor() {
       }
     }
   }, [currentPage, editor])
+
+  const handleExport = async (format) => {
+    try {
+      const token = localStorage.getItem('token')
+      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:3001/api'}/pages/${pageId}/export?format=${format}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) throw new Error('Export failed')
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${currentPage.title || 'page'}.${format}`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      console.error('Export failed:', err)
+      alert('Export failed. Please try again.')
+    }
+  }
 
   const savePage = useCallback(async () => {
     if (!currentPage || !editor) return
@@ -160,6 +188,24 @@ export default function PageEditor() {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                       </svg>
                       Version history
+                    </button>
+                    <button
+                      onClick={() => { handleExport('md'); setShowActions(false) }}
+                      className="w-full text-left px-3 py-2.5 text-sm hover:bg-gray-50 transition-colors flex items-center gap-2"
+                    >
+                      <svg className="w-4 h-4 text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      Export as Markdown
+                    </button>
+                    <button
+                      onClick={() => { handleExport('pdf'); setShowActions(false) }}
+                      className="w-full text-left px-3 py-2.5 text-sm hover:bg-gray-50 transition-colors flex items-center gap-2"
+                    >
+                      <svg className="w-4 h-4 text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                      </svg>
+                      Export as PDF
                     </button>
                     <button
                       onClick={() => { savePage(); setShowActions(false) }}
@@ -306,6 +352,24 @@ export default function PageEditor() {
               </ToolbarButton>
 
               <div className="w-px h-5 bg-border mx-1" />
+
+              {/* Visibility selector */}
+              <div className="flex items-center gap-1 ml-2">
+                <span className="text-xs text-secondary">Visible:</span>
+                <select
+                  value={visibility}
+                  onChange={async (e) => {
+                    const newVis = e.target.value
+                    setVisibility(newVis)
+                    await updatePage(currentPage.id, { visibility: newVis })
+                  }}
+                  className="text-xs border border-border rounded px-2 py-1 bg-white text-secondary focus:outline-none focus:border-primary"
+                >
+                  <option value="private">🔒 Private</option>
+                  <option value="team">👥 Team</option>
+                  <option value="public">🌍 Public</option>
+                </select>
+              </div>
 
               <ToolbarButton
                 onClick={() => editor?.chain().focus().undo().run()}

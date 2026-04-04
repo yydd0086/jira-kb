@@ -2,8 +2,15 @@ import { Router } from 'express';
 import { authService } from '../services/authService.js';
 import { spaceService } from '../services/spaceService.js';
 import { pageService } from '../services/pageService.js';
+import { inviteService } from '../services/inviteService.js';
+import exportRouter from './export.js';
+import auditRouter from './audit.js';
+import { tenantMiddleware, requireSpace } from '../middleware/tenantMiddleware.js';
 
 const router = Router();
+
+// Apply tenant middleware to all API routes
+router.use(tenantMiddleware);
 
 // ============ MIDDLEWARE ============
 function authenticate(req: any, res: any, next: any) {
@@ -31,8 +38,8 @@ async function requireAdmin(req: any, res: any, next: any) {
 // ============ AUTH ROUTES ============
 router.post('/auth/register', async (req, res) => {
   try {
-    const { username, email, password } = req.body;
-    const result = await authService.register(username, email, password);
+    const { username, email, password, inviteCode } = req.body;
+    const result = await authService.register(username, email, password, inviteCode);
     res.json(result);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -68,6 +75,94 @@ router.get('/users', authenticate, async (req, res) => {
   }
 });
 
+// PATCH /api/users/current-space - Switch current active space (multi-tenancy)
+router.patch('/users/current-space', authenticate, async (req, res) => {
+  try {
+    const { spaceId } = req.body;
+    if (!spaceId) {
+      return res.status(400).json({ error: 'spaceId required' });
+    }
+    await authService.setCurrentSpace(req.user!.id, spaceId);
+    res.json({ success: true, current_space_id: spaceId });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ============ INVITE ROUTES ============
+// POST /api/invites - Create invite code (admin only)
+router.post('/invites', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const { spaceId, email, role, expiresInDays } = req.body;
+    const invite = await inviteService.createInvite({
+      createdBy: req.user!.id,
+      spaceId,
+      email,
+      role: 'editor',
+      expiresInDays: expiresInDays || 7
+    });
+    res.json(invite);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// GET /api/invites - List invite codes (admin only)
+router.get('/invites', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const invites = await inviteService.listInvites();
+    res.json(invites);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/invites/:code/validate - Validate invite code (public)
+router.get('/invites/:code/validate', async (req, res) => {
+  try {
+    const result = await inviteService.validateInvite(req.params.code);
+    if (!result.valid) {
+      return res.status(400).json({ error: result.error });
+    }
+    const invite = result.invite!;
+    let spaceName = 'KB Pang';
+    if (invite.space_id) {
+      const space = await spaceService.getById(invite.space_id, req.user?.id || '');
+      spaceName = space?.name || 'KB Pang';
+    }
+    res.json({
+      code: invite.code,
+      spaceName,
+      email: invite.email,
+      role: invite.role,
+      expiresAt: invite.expires_at
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// POST /api/invites/:code/accept - Accept invite and register (public)
+router.post('/invites/:code/accept', async (req, res) => {
+  try {
+    const { username, email, password } = req.body;
+    const result = await inviteService.acceptInvite(req.params.code, username, email, password);
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// DELETE /api/invites/:id - Delete invite code (admin only)
+router.delete('/invites/:id', authenticate, requireAdmin, async (req, res) => {
+  try {
+    await inviteService.deleteInvite(req.params.id, req.user!.id);
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // ============ ADMIN ROUTES ============
 router.get('/admin/users', authenticate, requireAdmin, async (req, res) => {
   try {
@@ -78,6 +173,20 @@ router.get('/admin/users', authenticate, requireAdmin, async (req, res) => {
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/admin/users', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const { username, email, password, role } = req.body;
+    if (!username || !email || !password) {
+      res.status(400).json({ error: '用户名、邮箱、密码不能为空' });
+      return;
+    }
+    await authService.createUserByAdmin(username, email, password, 'editor');
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -235,8 +344,20 @@ router.get('/pages/:id', authenticate, async (req, res) => {
 
 router.put('/pages/:id', authenticate, async (req, res) => {
   try {
-    const { title, content, sort_order, parent_id } = req.body;
-    const page = await pageService.update(req.params.id, req.user!.id, { title, content, sort_order, parent_id });
+    const { title, content, sort_order, parent_id, visibility } = req.body;
+    const page = await pageService.update(req.params.id, req.user!.id, { title, content, sort_order, parent_id, visibility });
+    if (!page) return res.status(404).json({ error: 'Not found' });
+    res.json(page);
+  } catch (err: any) {
+    res.status(403).json({ error: err.message });
+  }
+});
+
+router.patch('/pages/:id', authenticate, async (req, res) => {
+  try {
+    const { visibility } = req.body;
+    if (!visibility) return res.status(400).json({ error: 'visibility required' });
+    const page = await pageService.update(req.params.id, req.user!.id, { visibility });
     if (!page) return res.status(404).json({ error: 'Not found' });
     res.json(page);
   } catch (err: any) {
@@ -284,5 +405,15 @@ router.get('/search', authenticate, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// ============ EXPORT ROUTES ============
+router.get('/pages/:id/export', authenticate, async (req, res, next) => {
+  // Delegate to export router
+  (req.params as any).pageId = req.params.id;
+  exportRouter(req, res, next);
+});
+
+// ============ AUDIT LOG ROUTES ============
+router.use('/audit_logs', auditRouter);
 
 export default router;

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const dbPath = join(__dirname, '../../data/jira-kb.db');
+const dbPath = join(__dirname, '../../data/kb-pang.db');
 
 // Ensure data directory exists
 import { mkdirSync } from 'fs';
@@ -22,10 +22,24 @@ interface SingleResult {
   rows: any[];
 }
 
+// Strip RETURNING clause for SQLite compatibility
+function stripReturning(sql: string): string {
+  return sql.replace(/\s+RETURNING\s+\*(\s+AS\s+\w+)?/gi, '').replace(/\s+RETURNING\s+[,\w\s\*]+/gi, '');
+}
+
 export function query(sql: string, params: any[] = []): QueryResult {
-  const stmt = db.prepare(sql);
-  const result = stmt.all(...params);
-  return { rows: result };
+  const cmd = sql.trim().toUpperCase().split(/\s+/)[0];
+  const sqlWithoutReturning = stripReturning(sql);
+
+  if (cmd === 'SELECT') {
+    const stmt = db.prepare(sqlWithoutReturning);
+    const result = stmt.all(...params);
+    return { rows: result };
+  } else {
+    const stmt = db.prepare(sqlWithoutReturning);
+    stmt.run(...params);
+    return { rows: [] };
+  }
 }
 
 export function getOne(sql: string, params: any[] = []): any {

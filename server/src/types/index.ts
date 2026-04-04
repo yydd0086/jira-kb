@@ -1,10 +1,11 @@
-// User types
+// User types - system-level roles
 export interface User {
   id: string;
   username: string;
   email: string;
   password_hash?: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'member';  // System-level roles
+  invite_code?: string;
   created_at: string;
   updated_at: string;
 }
@@ -13,7 +14,8 @@ export interface UserPublic {
   id: string;
   username: string;
   email: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'member';
+  current_space_id?: string | null;
   created_at?: string;
 }
 
@@ -27,9 +29,13 @@ export interface Space {
   owner_name?: string;
   page_count?: number;
   my_role?: string;
+  is_invite_required?: number;
   created_at: string;
   updated_at: string;
 }
+
+// Space membership roles (editor/viewer are for space-level permissions)
+export type SpaceRole = 'admin' | 'editor' | 'viewer';
 
 export interface SpaceMember {
   id: string;
@@ -37,11 +43,13 @@ export interface SpaceMember {
   user_id: string;
   username?: string;
   email?: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: SpaceRole;
   created_at: string;
 }
 
 // Page types
+export type Visibility = 'private' | 'team' | 'public';
+
 export interface Page {
   id: string;
   space_id: string;
@@ -50,6 +58,7 @@ export interface Page {
   content: string;
   slug: string;
   sort_order: number;
+  visibility: Visibility;
   created_by: string;
   author_name?: string;
   space_name?: string;
@@ -57,6 +66,19 @@ export interface Page {
   my_role?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type AuditAction = 'create' | 'update' | 'delete' | 'view' | 'export';
+
+export interface AuditLog {
+  id: string;
+  user_id: string;
+  action: AuditAction;
+  resource_type: string;
+  resource_id: string | null;
+  details: string;
+  created_at: string;
+  username?: string;
 }
 
 export interface PageVersion {
@@ -96,5 +118,6 @@ export interface JwtPayload {
   id: string;
   username: string;
   email: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'member';
+  current_space_id?: string;
 }

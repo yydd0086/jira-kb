@@ -17,5 +17,5 @@ app.get('/api/health', (req, res) => {
 app.use('/api', routes);
 
 app.listen(PORT, () => {
-  console.log(`🚀 Jira KB API running on port ${PORT}`);
+  console.log(`🚀 KB Pang API running on port ${PORT}`);
 });

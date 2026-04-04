@@ -7,6 +7,10 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [showRequestInvite, setShowRequestInvite] = useState(false)
+  const [requestEmail, setRequestEmail] = useState('')
+  const [requestSent, setRequestSent] = useState(false)
+  const [requestLoading, setRequestLoading] = useState(false)
   const { login } = useStore()
   const navigate = useNavigate()
 
@@ -16,11 +20,29 @@ export default function Login() {
     setLoading(true)
     try {
       await login(email, password)
-      navigate('/')
+      // After login, check if user has a current_space_id
+      // If not, redirect to space selector
+      const spaceId = localStorage.getItem('currentSpaceId')
+      if (spaceId) {
+        navigate(`/space/${spaceId}`)
+      } else {
+        navigate('/spaces')
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Login failed')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleRequestInvite = async (e) => {
+    e.preventDefault()
+    if (!requestEmail.trim()) return
+    setRequestLoading(true)
+    try {
+      setRequestSent(true)
+    } finally {
+      setRequestLoading(false)
     }
   }
 
@@ -34,7 +56,7 @@ export default function Login() {
               <span className="text-white text-lg font-bold">KB</span>
             </div>
           </div>
-          <h1 className="text-2xl font-bold text-text-primary font-display">Knowledge Base</h1>
+          <h1 className="text-2xl font-bold text-text-primary font-display">KB Pang</h1>
           <p className="text-secondary mt-1 text-sm">Sign in to your workspace</p>
         </div>
 
@@ -50,9 +72,9 @@ export default function Login() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-text-primary mb-1.5">Email</label>
+              <label className="block text-sm font-medium text-text-primary mb-1.5">用户名 / 邮箱</label>
               <input
-                type="email"
+                type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -93,17 +115,61 @@ export default function Login() {
           </form>
 
           <div className="mt-5 text-center">
-            <p className="text-sm text-secondary">
-              Don't have an account?{' '}
-              <Link to="/register" className="text-primary font-medium hover:underline">
-                Create one
-              </Link>
-            </p>
+            {!showRequestInvite ? (
+              <p className="text-sm text-secondary">
+                Don't have an account?{' '}
+                <button
+                  onClick={() => setShowRequestInvite(true)}
+                  className="text-primary font-medium hover:underline"
+                >
+                  Request an invite
+                </button>
+              </p>
+            ) : requestSent ? (
+              <div className="p-3 bg-green-50 border border-green-100 rounded-lg text-green-700 text-sm">
+                <p className="font-medium">请求已发送！</p>
+                <p className="text-xs mt-1">请联系管理员获取邀请码，然后前往 /invite/CODE 注册。</p>
+                <button
+                  onClick={() => { setShowRequestInvite(false); setRequestSent(false); }}
+                  className="mt-2 text-xs underline"
+                >
+                  返回登录
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleRequestInvite} className="space-y-2">
+                <p className="text-sm text-secondary mb-2">输入邮箱，管理员将发送邀请码给你</p>
+                <input
+                  type="email"
+                  value={requestEmail}
+                  onChange={(e) => setRequestEmail(e.target.value)}
+                  placeholder="your@email.com"
+                  className="input w-full text-sm"
+                  required
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRequestInvite(false)}
+                    className="flex-1 py-2 border rounded-lg text-sm hover:bg-gray-50"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={requestLoading}
+                    className="flex-1 py-2 bg-primary text-white rounded-lg text-sm hover:bg-primary-dark disabled:opacity-50"
+                  >
+                    {requestLoading ? '发送中...' : '请求邀请'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
 
           <div className="mt-5 p-4 bg-gray-50 rounded-xl">
             <p className="text-xs font-medium text-secondary mb-2">Demo account:</p>
-            <p className="text-xs text-text-primary">admin@jirakb.com</p>
+            <p className="text-xs text-text-primary">admin@KBPang.com</p>
             <p className="text-xs text-text-primary">admin123</p>
           </div>
         </div>

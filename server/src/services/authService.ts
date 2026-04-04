@@ -1,10 +1,10 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
-import { query, getOne, getAll } from '../db/database';
+import { query, getOne, getAll, run } from '../db/database';
 import type { User, UserPublic, JwtPayload, AuthResponse, PaginatedUsers } from '../types/index.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'jira-kb-secret-change-in-production';
+const JWT_SECRET = process.env.JWT_SECRET || 'kb-pang-secret-change-in-production';
 const JWT_EXPIRES_IN = '7d';
 
 // Validation helpers
@@ -16,13 +16,13 @@ function isValidPassword(password: string): boolean {
   return password.length >= 6;
 }
 
-function isValidRole(role: string): role is 'admin' | 'editor' | 'viewer' {
-  return ['admin', 'editor', 'viewer'].includes(role);
+function isValidRole(role: string): role is 'admin' | 'member' {
+  return ['admin', 'editor', 'member'].includes(role);
 }
 
 // Auth Service
 export class AuthService {
-  async register(username: string, email: string, password: string): Promise<AuthResponse> {
+  async register(username: string, email: string, password: string, inviteCode?: string): Promise<AuthResponse> {
     // Validation
     if (!username || !email || !password) {
       throw new Error('All fields required');
@@ -35,23 +35,28 @@ export class AuthService {
     }
 
     // Check existing user
-    const existing = getOne('SELECT id FROM users WHERE email = $1 OR username = $2', [email, username]);
+    const existing = getOne('SELECT id FROM users WHERE email = ? OR username = ?', [email, username]);
     if (existing) {
       throw new Error('User already exists');
     }
 
+    // Check if invite is required (only for spaces that require it, but open registration is allowed for now)
+    // First registered user becomes admin automatically
+    const userCount = getOne('SELECT COUNT(*) as cnt FROM users');
+    const isFirstUser = !userCount || userCount.cnt === 0;
+    const role: 'admin' | 'member' = isFirstUser ? 'admin' : 'member';
+
     // Create user
     const passwordHash = bcrypt.hashSync(password, 10);
     const id = uuidv4();
-    const result = query(
-      'INSERT INTO users (id, username, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)',
-      [id, username, email, passwordHash, 'editor']
+    run(
+      'INSERT INTO users (id, username, email, password_hash, role, invite_code) VALUES (?, ?, ?, ?, ?, ?)',
+      [id, username, email, passwordHash, role, inviteCode || null]
     );
-    const user: User = result.rows[0] || { id, username, email, role: 'editor' };
 
     // Generate token
     const token = jwt.sign(
-      { id: user.id, username: user.username, email: user.email },
+      { id, username, email, role },
       JWT_SECRET,
       { expiresIn: JWT_EXPIRES_IN }
     );
@@ -59,10 +64,10 @@ export class AuthService {
     return {
       token,
       user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        role: user.role
+        id,
+        username,
+        email,
+        role
       }
     };
   }
@@ -72,13 +77,18 @@ export class AuthService {
       throw new Error('Email and password required');
     }
 
-    const user = getOne('SELECT * FROM users WHERE email = $1', [email]);
+    const user = getOne(
+      email.includes('@')
+        ? 'SELECT * FROM users WHERE email = ?'
+        : 'SELECT * FROM users WHERE username = ?',
+      [email]
+    );
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
       throw new Error('Invalid credentials');
     }
 
     const token = jwt.sign(
-      { id: user.id, username: user.username, email: user.email, role: user.role },
+      { id: user.id, username: user.username, email: user.email, role: user.role, current_space_id: user.current_space_id },
       JWT_SECRET,
       { expiresIn: JWT_EXPIRES_IN }
     );
@@ -89,7 +99,8 @@ export class AuthService {
         id: user.id,
         username: user.username,
         email: user.email,
-        role: user.role
+        role: user.role,
+        current_space_id: user.current_space_id
       }
     };
   }
@@ -98,8 +109,8 @@ export class AuthService {
     return jwt.verify(token, JWT_SECRET) as JwtPayload;
   }
 
-  async getMe(userId: string): Promise<UserPublic> {
-    const user = getOne('SELECT id, username, email, role, created_at FROM users WHERE id = $1', [userId]);
+  async getMe(userId: string): Promise<any> {
+    const user = getOne('SELECT id, username, email, role, current_space_id, created_at FROM users WHERE id = ?', [userId]);
     if (!user) {
       throw new Error('User not found');
     }
@@ -109,7 +120,7 @@ export class AuthService {
   async getAllUsers(search: string = ''): Promise<UserPublic[]> {
     if (search) {
       return getAll(
-        'SELECT id, username, email FROM users WHERE username LIKE $1 OR email LIKE $1 ORDER BY username',
+        'SELECT id, username, email FROM users WHERE username LIKE ? OR email LIKE ? ORDER BY username',
         ['%' + search + '%']
       );
     }
@@ -123,7 +134,7 @@ export class AuthService {
     let whereClause = '';
     let params: any[] = [];
     if (search) {
-      whereClause = 'WHERE username LIKE $1 OR email LIKE $1';
+      whereClause = 'WHERE username LIKE ? OR email LIKE ?';
       params = ['%' + search + '%'];
     }
 
@@ -148,24 +159,66 @@ export class AuthService {
     if (userId === currentUserId) {
       throw new Error('Cannot change own role');
     }
-    query('UPDATE users SET role = $1 WHERE id = $2', [role, userId]);
+    query('UPDATE users SET role = ? WHERE id = ?', [role, userId]);
   }
 
   async resetPassword(userId: string, newPassword: string): Promise<void> {
     if (!isValidPassword(newPassword)) {
       throw new Error('Password must be at least 6 characters');
     }
-    const hash = bcrypt.hash(newPassword, 10);
-    query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, userId]);
+    const hash = bcrypt.hashSync(newPassword, 10);
+    query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, userId]);
+  }
+
+  async createUserByAdmin(username: string, email: string, password: string, role: string = 'member'): Promise<void> {
+    if (!email || !username || !password) throw new Error('Missing fields');
+    if (!isValidEmail(email)) throw new Error('Invalid email');
+    if (!isValidPassword(password)) throw new Error('Password must be at least 6 characters');
+    if (!isValidRole(role)) throw new Error('Invalid role');
+    const existing = getOne('SELECT id FROM users WHERE email = ? OR username = ?', [email, username]);
+    if (existing) throw new Error('用户名或邮箱已存在');
+    const id = uuidv4();
+    const hash = bcrypt.hashSync(password, 10);
+    run(
+      'INSERT INTO users (id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?)',
+      [id, username, email, hash, role]
+    );
   }
 
   async deleteUser(userId: string, currentUserId: string): Promise<void> {
     if (userId === currentUserId) {
       throw new Error('Cannot delete yourself');
     }
-    query('DELETE FROM space_members WHERE user_id = $1', [userId]);
-    query('UPDATE pages SET created_by = $1 WHERE created_by = $2', [currentUserId, userId]);
-    query('DELETE FROM users WHERE id = $1', [userId]);
+    query('DELETE FROM space_members WHERE user_id = ?', [userId]);
+    query('UPDATE pages SET created_by = ? WHERE created_by = ?', [currentUserId, userId]);
+    query('DELETE FROM users WHERE id = ?', [userId]);
+  }
+
+  async setCurrentSpace(userId: string, spaceId: string): Promise<void> {
+    // Validate user has access to this space
+    const space = getOne('SELECT id FROM spaces WHERE id = ?', [spaceId]);
+    if (!space) {
+      throw new Error('Space not found');
+    }
+
+    const spaceRole = await this.getSpaceRoleForUser(userId, spaceId);
+    if (!spaceRole) {
+      throw new Error('You do not have access to this space');
+    }
+
+    query('UPDATE users SET current_space_id = ? WHERE id = ?', [spaceId, userId]);
+  }
+
+  async getSpaceRoleForUser(userId: string, spaceId: string): Promise<string | null> {
+    const space = getOne('SELECT owner_id FROM spaces WHERE id = ?', [spaceId]);
+    if (!space) return null;
+    if (space.owner_id === userId) return 'admin';
+
+    const member = getOne(
+      'SELECT role FROM space_members WHERE space_id = ? AND user_id = ?',
+      [spaceId, userId]
+    );
+    return member?.role || null;
   }
 }
 

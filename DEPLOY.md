@@ -1,124 +1,101 @@
-# Jira KB - 云端部署指南
+# KB Pang - 部署指南
 
-## 准备工作
-
-### 1. 创建 Supabase 数据库（免费 500MB）
-
-1. 访问 [supabase.com](https://supabase.com) 注册账号
-2. 点击 **New Project** → 创建新项目
-3. 等待项目创建完成（约 2 分钟）
-4. 进入项目 → **Settings** → **Database** → 找到 **Connection string**
-5. 复制 **URI** 格式的连接字符串，类似：
-   ```
-   postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres
-   ```
-
-### 2. 配置数据库
-
-在本地先测试连接是否正常：
+## 快速启动（Docker）
 
 ```bash
-export DATABASE_URL="postgresql://postgres.xxx:password@xxx.pooler.supabase.com:6543/postgres"
-cd server
-npm run db:setup
+cd ~/Desktop/KB\ Pang
+docker compose up --build
 ```
 
-看到 `🎉 Database setup complete!` 即成功。
+访问 `http://localhost` 即可使用。
 
 ---
 
-## 部署后端
+## 手动构建
 
-### 方案 A: Railway（推荐，简单）
+### 后端
 
-1. 访问 [railway.app](https://railway.app) 用 GitHub 登录
-2. 点击 **New Project** → **Deploy from GitHub repo**
-3. 选择仓库， Railway 会自动检测 Node.js 项目
-4. 在 **Variables** 添加环境变量：
-   - `DATABASE_URL` = 你的 Supabase 连接字符串
-   - `NODE_ENV` = `production`
-   - `JWT_SECRET` = 随机字符串（自己定义）
-5. Railway 会自动构建并部署
-6. 部署完成后，复制 Railway 给的域名（例如：`jira-kb-server.up.railway.app`）
-
-### 方案 B: Render
-
-1. 访问 [render.com](https://render.com) 用邮箱注册
-2. **New** → **Web Service**
-3. 连接 GitHub 仓库
-4. 设置：
-   - **Root Directory**: `server`
-   - **Build Command**: `npm install`
-   - **Start Command**: `npm start`
-5. 添加环境变量（同上）
-6. 部署后获取域名
-
----
-
-## 部署前端
-
-### Vercel（推荐）
-
-1. 访问 [vercel.com](https://vercel.com) 用 GitHub 登录
-2. **Add New** → **Project** → 导入 `client` 文件夹
-3. **Framework Preset**: Vite
-4. **Build Command**: `npm run build`
-5. **Output Directory**: `dist`
-6. 添加环境变量：
-   - `VITE_API_URL` = 你的后端地址（例如 `https://jira-kb-server.up.railway.app`）
-7. 点击 **Deploy**
-8. 部署完成后会获得 Vercel 域名（例如：`jira-kb.vercel.app`）
-
----
-
-## 更新 Vercel 代理配置
-
-部署完成后，修改 `vercel.json`，把 `YOUR-BACKEND-APP.up.railway.app` 换成你的实际后端地址：
-
-```json
-{
-  "rewrites": [
-    { "source": "/api/:path*", "destination": "https://你的后端地址.up.railway.app/api/:path*" }
-  ]
-}
+```bash
+cd ~/Desktop/KB\ Pang/server
+npm install
+npm run build
+npm start
 ```
 
-然后重新部署。
+### 前端
 
----
-
-## 完整部署流程总结
-
-```
-Supabase（数据库）
-    ↓ 连接字符串
-Railway（后端 Node.js API）
-    ↓ 域名
-Vercel（前端 React）
-    ↓ 访问地址
-用户 → https://jira-kb.vercel.app
+```bash
+cd ~/Desktop/KB\ Pang/client
+npm install
+npm run build
+# 启动 dev server
+npm run dev
+# 或预览生产构建
+npx vite preview --port 5174
 ```
 
 ---
 
-## 默认登录账号
+## 局域网访问（LAN）
 
-- 邮箱: `admin@jirakb.com`
+构建后，其他设备可通过本机 LAN IP 访问：
+
+```bash
+# 查看本机 LAN IP
+ifconfig | grep "inet " | grep -v 127.0.0.1
+# 或
+ipconfig getifaddr en0
+```
+
+示例：`http://192.168.x.x`
+
+> **注意**：确保防火墙允许 80 端口（或 5174 for dev）。
+
+---
+
+## 数据库备份
+
+SQLite 数据库位于 `~/Desktop/KB\ Pang/server/data/kb-pang.db`
+
+```bash
+# 手动备份
+cp ~/Desktop/KB\ Pang/server/data/kb-pang.db ~/Desktop/KB\ Pang/server/data/kb-pang-backup-$(date +%Y%m%d).db
+
+# 查看所有备份
+ls ~/Desktop/KB\ Pang/server/data/kb-pang-backup-*.db
+```
+
+---
+
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `PORT` | `3001` | API 服务端口 |
+| `JWT_SECRET` | `kb-pang-secret-change-in-production` | 生产环境请修改 |
+
+---
+
+## 默认管理员账号
+
+- 邮箱: `admin@KBPang.com`
 - 密码: `admin123`
 
-（首次部署后访问 `/api/auth/login` 或前端登录页即可）
+> ⚠️ **首次部署后请立即修改默认密码**
 
 ---
 
-## 如果想继续本地开发
+## 目录结构
 
-```bash
-# 后端
-export DATABASE_URL="postgresql://..."  # 你的 Supabase 连接字符串
-cd server && npm run dev
-
-# 前端（新终端）
-cd client && npm run dev
 ```
-
-注意：本地开发时前端会自动代理 `/api` 到 `localhost:3001`，不需要改代码。
+KB Pang/
+├── server/          # Node.js/Express API
+│   ├── src/
+│   ├── data/        # SQLite 数据库 (kb-pang.db)
+│   └── Dockerfile
+├── client/          # React/Vite 前端
+│   ├── src/
+│   └── Dockerfile
+├── nginx.conf       # 生产 Nginx 配置
+└── docker-compose.yml
+```

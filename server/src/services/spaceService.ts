@@ -4,12 +4,12 @@ import type { Space, SpaceMember, SpaceMembersResponse, UserPublic } from '../ty
 
 // Permission check helpers
 async function getSpaceRole(userId: string, spaceId: string): Promise<string | null> {
-  const space = getOne('SELECT owner_id FROM spaces WHERE id = $1', [spaceId]);
+  const space = getOne('SELECT owner_id FROM spaces WHERE id = ?', [spaceId]);
   if (!space) return null;
   if (space.owner_id === userId) return 'admin';
 
   const member = getOne(
-    'SELECT role FROM space_members WHERE space_id = $1 AND user_id = $2',
+    'SELECT role FROM space_members WHERE space_id = ? AND user_id = ?',
     [spaceId, userId]
   );
   return member?.role || null;
@@ -60,14 +60,14 @@ export class SpaceService {
   async create(name: string, userId: string, description: string = '', icon: string = '📁'): Promise<Space> {
     const id = uuidv4();
     const result = query(
-      'INSERT INTO spaces (id, name, description, icon, owner_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      'INSERT INTO spaces (id, name, description, icon, owner_id) VALUES (?, ?, ?, ?, ?) RETURNING *',
       [id, name, description, icon, userId]
     );
     return result.rows[0];
   }
 
   async update(spaceId: string, userId: string, updates: { name?: string; description?: string; icon?: string }): Promise<Space | null> {
-    const space = getOne('SELECT * FROM spaces WHERE id = $1', [spaceId]);
+    const space = getOne('SELECT * FROM spaces WHERE id = ?', [spaceId]);
     if (!space) return null;
 
     if (space.owner_id !== userId) {
@@ -86,26 +86,26 @@ export class SpaceService {
   }
 
   async delete(spaceId: string, userId: string): Promise<boolean> {
-    const space = getOne('SELECT * FROM spaces WHERE id = $1', [spaceId]);
+    const space = getOne('SELECT * FROM spaces WHERE id = ?', [spaceId]);
     if (!space) return false;
 
     if (space.owner_id !== userId) {
       throw new Error('Only owner can delete space');
     }
 
-    query('DELETE FROM spaces WHERE id = $1', [spaceId]);
+    query('DELETE FROM spaces WHERE id = ?', [spaceId]);
     return true;
   }
 
   // Space Members
   async getMembers(spaceId: string, userId: string): Promise<SpaceMembersResponse | null> {
-    const space = getOne('SELECT owner_id FROM spaces WHERE id = $1', [spaceId]);
+    const space = getOne('SELECT owner_id FROM spaces WHERE id = ?', [spaceId]);
     if (!space) return null;
 
     const hasAccess = await requireSpaceAccess(userId, spaceId);
     if (!hasAccess) return null;
 
-    const owner = getOne('SELECT id, username, email FROM users WHERE id = $1', [space.owner_id]);
+    const owner = getOne('SELECT id, username, email FROM users WHERE id = ?', [space.owner_id]);
     const members = getAll(`
       SELECT sm.*, u.username, u.email
       FROM space_members sm
@@ -121,7 +121,7 @@ export class SpaceService {
   }
 
   async addMember(spaceId: string, currentUserId: string, email: string, role: string = 'editor'): Promise<SpaceMember | null> {
-    const space = getOne('SELECT owner_id FROM spaces WHERE id = $1', [spaceId]);
+    const space = getOne('SELECT owner_id FROM spaces WHERE id = ?', [spaceId]);
     if (!space) return null;
 
     const isAdminUser = await isAdmin(currentUserId, spaceId);
@@ -158,7 +158,7 @@ export class SpaceService {
       throw new Error('Invalid role');
     }
 
-    const space = getOne('SELECT owner_id FROM spaces WHERE id = $1', [spaceId]);
+    const space = getOne('SELECT owner_id FROM spaces WHERE id = ?', [spaceId]);
     if (!space) return false;
 
     const isAdminUser = await isAdmin(currentUserId, spaceId);
@@ -178,7 +178,7 @@ export class SpaceService {
   }
 
   async removeMember(spaceId: string, currentUserId: string, memberUserId: string): Promise<boolean> {
-    const space = getOne('SELECT owner_id FROM spaces WHERE id = $1', [spaceId]);
+    const space = getOne('SELECT owner_id FROM spaces WHERE id = ?', [spaceId]);
     if (!space) return false;
 
     const isAdminUser = await isAdmin(currentUserId, spaceId);
