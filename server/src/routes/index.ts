@@ -276,6 +276,16 @@ router.delete('/spaces/:id', authenticate, async (req, res) => {
   }
 });
 
+// GET /api/spaces/:id/stats - Get space stats
+router.get('/spaces/:spaceId/stats', authenticate, async (req, res) => {
+  try {
+    const stats = await analyticsService.getSpaceStats(req.params.spaceId);
+    res.json(stats);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ============ SPACE MEMBERS ROUTES ============
 router.get('/spaces/:spaceId/members', authenticate, async (req, res) => {
   try {
@@ -381,6 +391,26 @@ router.delete('/pages/:id', authenticate, async (req, res) => {
     res.json({ success: true });
   } catch (err: any) {
     res.status(403).json({ error: err.message });
+  }
+});
+
+// POST /api/pages/from-template/:templateId - Create a new page from a template
+router.post('/pages/from-template/:templateId', authenticate, async (req, res) => {
+  try {
+    const { title, space_id, parent_id } = req.body;
+    const spaceId = space_id || req.user?.current_space_id;
+    if (!spaceId) {
+      return res.status(400).json({ error: 'space_id is required (or set current_space_id on user)' });
+    }
+
+    // Apply template to get content
+    const content = templateService.applyTemplate(req.params.templateId);
+    const pageTitle = title || '新页面';
+
+    const page = await pageService.create(spaceId, req.user!.id, pageTitle, parent_id, content);
+    res.json(page);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
   }
 });
 
