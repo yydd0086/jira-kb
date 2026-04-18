@@ -13,14 +13,18 @@ export default function Settings() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState('members')
+  const [webhooks, setWebhooks] = useState([])
+  const [newWebhook, setNewWebhook] = useState({ provider: 'feishu', webhook_url: '', secret: '', events: ['comment', 'mention'] })
+  const [addingWebhook, setAddingWebhook] = useState(false)
+  const [webhookError, setWebhookError] = useState('')
+  const [testingWebhook, setTestingWebhook] = useState(null)
+  const [toasts, setToasts] = useState([])
 
-  useEffect(() => {
-    if (spaceId) {
-      fetchSpace(spaceId)
-      loadMembers()
-      loadAllUsers()
-    }
-  }, [spaceId])
+  const addToast = (message, type = 'info') => {
+    const id = Date.now()
+    setToasts(prev => [...prev, { id, message, type }])
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500)
+  }
 
   const loadMembers = async () => {
     try {
@@ -43,6 +47,97 @@ export default function Settings() {
       setAllUsers(data)
     } catch (err) {
       console.error(err)
+    }
+  }
+
+  const loadWebhooks = async () => {
+    try {
+      const res = await fetch(`/api/spaces/${spaceId}/webhooks`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      })
+      const data = await res.json()
+      setWebhooks(Array.isArray(data) ? data : [])
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  useEffect(() => {
+    if (spaceId) {
+      fetchSpace(spaceId)
+      loadMembers()
+      loadAllUsers()
+      loadWebhooks()
+    }
+  }, [spaceId])
+
+  const handleAddWebhook = async (e) => {
+    e.preventDefault()
+    if (!newWebhook.webhook_url.trim()) return
+    setAddingWebhook(true)
+    setWebhookError('')
+    try {
+      const res = await fetch(`/api/spaces/${spaceId}/webhooks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        body: JSON.stringify(newWebhook)
+      })
+      if (!res.ok) {
+        const err = await res.json()
+        throw new Error(err.error || 'Failed to add webhook')
+      }
+      setNewWebhook({ provider: 'feishu', webhook_url: '', secret: '', events: ['comment', 'mention'] })
+      loadWebhooks()
+    } catch (err) {
+      setWebhookError(err.message)
+    } finally {
+      setAddingWebhook(false)
+    }
+  }
+
+  const handleToggleWebhook = async (wh) => {
+    try {
+      await fetch(`/api/webhooks/${wh.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        body: JSON.stringify({ enabled: !wh.enabled })
+      })
+      loadWebhooks()
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  const handleDeleteWebhook = async (whId) => {
+    if (!confirm('Remove this webhook?')) return
+    try {
+      await fetch(`/api/webhooks/${whId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      })
+      loadWebhooks()
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  const handleTestWebhook = async (wh) => {
+    setTestingWebhook(wh.id)
+    try {
+      const res = await fetch(`/api/webhooks/${wh.id}/test`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      })
+      const data = await res.json()
+      if (data.success) {
+        addToast('✅ 测试消息已发送！请检查你的' + (wh.provider === 'feishu' ? '飞书' : '钉钉') + '群。', 'success')
+      } else {
+        addToast('❌ 发送失败: ' + (data.error || '未知错误'), 'error')
+      }
+    } catch (err) {
+      addToast('❌ 发送失败', 'error')
+    } finally {
+      setTestingWebhook(null)
     }
   }
 
@@ -143,6 +238,14 @@ export default function Settings() {
           }`}
         >
           General
+        </button>
+        <button
+          onClick={() => setActiveTab('webhooks')}
+          className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${
+            activeTab === 'webhooks' ? 'bg-white text-text-primary shadow-sm' : 'text-secondary hover:text-text-primary'
+          }`}
+        >
+          🔗 Webhooks
         </button>
       </div>
 
@@ -284,6 +387,174 @@ export default function Settings() {
               <span className="text-sm text-text-secondary">View all pages, cannot edit or create</span>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Webhooks Tab */}
+      {activeTab === 'webhooks' && isOwner && (
+        <div className="space-y-5">
+          {/* Add new webhook */}
+          <div className="bg-white rounded-xl border border-border p-5">
+            <h3 className="font-semibold text-text-primary mb-1">添加 Webhook</h3>
+            <p className="text-sm text-secondary mb-4">配置后，页面更新将自动推送到飞书或钉钉群</p>
+
+            <form onSubmit={handleAddWebhook} className="space-y-3">
+              <div className="flex gap-3">
+                <select
+                  value={newWebhook.provider}
+                  onChange={(e) => setNewWebhook({ ...newWebhook, provider: e.target.value })}
+                  className="input w-36"
+                >
+                  <option value="feishu">飞书机器人</option>
+                  <option value="dingtalk">钉钉机器人</option>
+                </select>
+                <input
+                  type="url"
+                  value={newWebhook.webhook_url}
+                  onChange={(e) => setNewWebhook({ ...newWebhook, webhook_url: e.target.value })}
+                  placeholder={newWebhook.provider === 'feishu' ? '飞书 Webhook URL' : '钉钉 Webhook URL'}
+                  className="input flex-1"
+                  required
+                />
+              </div>
+              <div className="flex gap-3">
+                <input
+                  type="text"
+                  value={newWebhook.secret}
+                  onChange={(e) => setNewWebhook({ ...newWebhook, secret: e.target.value })}
+                  placeholder={newWebhook.provider === 'feishu' ? '签名密钥（可选）' : '密钥（可选）'}
+                  className="input flex-1"
+                />
+                <button type="submit" disabled={addingWebhook} className="btn-primary">
+                  {addingWebhook ? '添加中...' : '添加 Webhook'}
+                </button>
+              </div>
+              {webhookError && <p className="text-error text-sm">{webhookError}</p>}
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs text-secondary">触发事件：</span>
+                {['comment', 'mention', 'page_update'].map(ev => (
+                  <label key={ev} className="flex items-center gap-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={newWebhook.events.includes(ev)}
+                      onChange={(e) => {
+                        const events = e.target.checked
+                          ? [...newWebhook.events, ev]
+                          : newWebhook.events.filter(x => x !== ev)
+                        setNewWebhook({ ...newWebhook, events })
+                      }}
+                      className="rounded border-border"
+                    />
+                    {ev === 'comment' ? '💬 评论' : ev === 'mention' ? '@ 提及' : '📝 页面更新'}
+                  </label>
+                ))}
+              </div>
+            </form>
+          </div>
+
+          {/* Existing webhooks */}
+          {webhooks.length > 0 && (
+            <div className="bg-white rounded-xl border border-border p-5">
+              <h3 className="font-semibold text-text-primary mb-4">已配置的 Webhooks</h3>
+              <div className="space-y-3">
+                {webhooks.map(wh => (
+                  <div key={wh.id} className="flex items-start gap-3 p-3 bg-gray-50 rounded-xl">
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary/80 to-primary flex items-center justify-center text-white text-sm flex-shrink-0">
+                      {wh.provider === 'feishu' ? '飞' : '钉'}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-medium text-text-primary">
+                          {wh.provider === 'feishu' ? '飞书机器人' : '钉钉机器人'}
+                        </p>
+                        <span className={`px-2 py-0.5 text-xs rounded-full ${wh.enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                          {wh.enabled ? '已启用' : '已禁用'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-secondary truncate mt-0.5">{wh.webhook_url}</p>
+                      <p className="text-xs text-secondary mt-0.5">
+                        触发: {JSON.parse(wh.events || '[]').join(', ')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <button
+                        onClick={() => handleToggleWebhook(wh)}
+                        className={`p-1.5 rounded-lg transition-colors ${wh.enabled ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}
+                        title={wh.enabled ? '禁用' : '启用'}
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                            d={wh.enabled ? "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" : "M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"} />
+                        </svg>
+                      </button>
+                      <button
+                        onClick={() => handleTestWebhook(wh)}
+                        disabled={testingWebhook === wh.id}
+                        className="p-1.5 rounded-lg text-secondary hover:bg-blue-50 hover:text-blue-600 transition-colors"
+                        title="发送测试消息"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                        </svg>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteWebhook(wh.id)}
+                        className="p-1.5 rounded-lg text-secondary hover:bg-red-50 hover:text-error transition-colors"
+                        title="删除"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {webhooks.length === 0 && (
+            <div className="bg-white rounded-xl border border-border p-8 text-center">
+              <div className="text-4xl mb-3">🔗</div>
+              <p className="text-text-primary font-medium mb-1">暂无 Webhook</p>
+              <p className="text-sm text-secondary">添加飞书或钉钉机器人，将更新推送到你的群</p>
+            </div>
+          )}
+
+          {/* Setup instructions */}
+          <div className="bg-blue-50 rounded-xl border border-blue-100 p-5">
+            <h4 className="text-sm font-semibold text-blue-900 mb-2">📋 配置说明</h4>
+            <div className="space-y-2 text-sm text-blue-800">
+              <div>
+                <p className="font-medium">飞书机器人配置：</p>
+                <p className="text-blue-700 text-xs mt-0.5">1. 在群设置中添加"自定义机器人"</p>
+                <p className="text-blue-700 text-xs">2. 复制 Webhook URL（含 sign 参数）</p>
+                <p className="text-blue-700 text-xs">3. 开启"签名校验"并复制密钥填入上方</p>
+              </div>
+              <div>
+                <p className="font-medium">钉钉机器人配置：</p>
+                <p className="text-blue-700 text-xs mt-0.5">1. 在群设置中添加"自定义机器人"</p>
+                <p className="text-blue-700 text-xs">2. 选择"加签"模式并复制密钥</p>
+                <p className="text-blue-700 text-xs">3. 填入 Webhook URL 和密钥</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast notifications */}
+      {toasts.length > 0 && (
+        <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-2">
+          {toasts.map(t => (
+            <div
+              key={t.id}
+              className={`px-4 py-3 rounded-xl shadow-lg text-sm text-white fade-in ${
+                t.type === 'error' ? 'bg-red-500' : t.type === 'success' ? 'bg-green-600' : 'bg-gray-800'
+              }`}
+            >
+              {t.message}
+            </div>
+          ))}
         </div>
       )}
     </div>

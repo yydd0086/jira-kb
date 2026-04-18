@@ -34,7 +34,7 @@ export default function Register() {
               <span className="text-white text-lg font-bold">KB</span>
             </div>
           </div>
-          <h1 className="text-2xl font-bold text-text-primary font-display">Knowledge Base</h1>
+          <h1 className="text-2xl font-bold text-text-primary font-display">KB Pang</h1>
           <p className="text-secondary mt-1 text-sm">Create your account</p>
         </div>
 

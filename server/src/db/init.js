@@ -28,13 +28,13 @@ import bcrypt from 'bcryptjs';
 
 const adminExists = db.prepare('SELECT id FROM users WHERE role = ?').get('admin');
 if (!adminExists) {
-  const passwordHash = bcrypt.hashSync('admin123', 10);
+  const passwordHash = bcrypt.hashSync('admin123!', 10);
   const { v4: uuidv4 } = await import('uuid');
   db.prepare(`
     INSERT INTO users (id, username, email, password_hash, role)
     VALUES (?, ?, ?, ?, ?)
   `).run(uuidv4(), 'admin', 'admin@jirakb.com', passwordHash, 'admin');
-  console.log('  ✅ 默认管理员已创建: admin@jirakb.com / admin123');
+  console.log('  ✅ 默认管理员已创建: admin@jirakb.com / admin123!');
 }
 
 console.log('✅ 数据库初始化完成！');
