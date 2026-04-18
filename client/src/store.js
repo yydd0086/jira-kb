@@ -337,4 +337,9 @@ export const useStore = create((set, get) => ({
     const { data } = await api.get(`/pages/${pageId}/viewers`)
     return data
   },
+
+  fetchSpaceStats: async (spaceId) => {
+    const { data } = await api.get(`/spaces/${spaceId}/stats`)
+    return data
+  },
 }))
