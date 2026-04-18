@@ -3,6 +3,7 @@ import { Outlet, useNavigate } from 'react-router-dom'
 import { useStore } from '../store'
 import Sidebar from './Sidebar'
 import SearchModal from './SearchModal'
+import NotificationBell from './NotificationBell'
 
 export default function Layout() {
   const { user, logout } = useStore()
@@ -74,6 +75,8 @@ export default function Layout() {
           </div>
 
           <div className="flex items-center gap-2">
+            <NotificationBell />
+
             <button
               onClick={() => setShowUserMenu(!showUserMenu)}
               className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-primary-dark text-white flex items-center justify-center text-sm font-semibold shadow-sm"

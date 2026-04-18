@@ -175,8 +175,10 @@ export const useStore = create((set, get) => ({
     return data
   },
 
-  createPage: async (spaceId, title, parentId) => {
-    const { data } = await api.post(`/spaces/${spaceId}/pages`, { title, parent_id: parentId })
+  createPage: async (spaceId, title, parentId, templateId) => {
+    const payload = { title, parent_id: parentId }
+    if (templateId) payload.template_id = templateId
+    const { data } = await api.post(`/spaces/${spaceId}/pages`, payload)
     set((state) => ({ pages: [...state.pages, data] }))
     return data
   },
@@ -243,5 +245,96 @@ export const useStore = create((set, get) => ({
       responseType: format === 'pdf' ? 'blob' : 'text',
     })
     return response.data
+  },
+
+  // ============ Templates ============
+  fetchTemplates: async (spaceId) => {
+    const params = spaceId ? { space_id: spaceId } : {}
+    const { data } = await api.get('/templates', { params })
+    return data
+  },
+
+  createTemplate: async (templateData) => {
+    const { data } = await api.post('/templates', templateData)
+    return data
+  },
+
+  // ============ Comments ============
+  fetchComments: async (pageId) => {
+    const { data } = await api.get(`/pages/${pageId}/comments`)
+    return data
+  },
+
+  createComment: async (pageId, content, parentId, mentions) => {
+    const { data } = await api.post(`/pages/${pageId}/comments`, { content, parent_id: parentId, mentions })
+    return data
+  },
+
+  updateComment: async (commentId, content, mentions) => {
+    const { data } = await api.put(`/comments/${commentId}`, { content, mentions })
+    return data
+  },
+
+  deleteComment: async (commentId) => {
+    await api.delete(`/comments/${commentId}`)
+    return true
+  },
+
+  fetchCommentCount: async (pageId) => {
+    const { data } = await api.get(`/pages/${pageId}/comments/count`)
+    return data.count
+  },
+
+  // ============ Notifications ============
+  notifications: [],
+  unreadCount: 0,
+
+  fetchNotifications: async (page = 1) => {
+    const { data } = await api.get('/notifications', { params: { page } })
+    set({ notifications: data.notifications, unreadCount: data.unread })
+    return data
+  },
+
+  fetchUnreadCount: async () => {
+    const { data } = await api.get('/notifications/count')
+    set({ unreadCount: data.unread })
+    return data.unread
+  },
+
+  markNotificationRead: async (id) => {
+    await api.put(`/notifications/${id}/read`)
+    set((state) => ({
+      notifications: state.notifications.map((n) =>
+        n.id === id ? { ...n, is_read: 1 } : n
+      ),
+      unreadCount: Math.max(0, state.unreadCount - 1)
+    }))
+  },
+
+  markAllNotificationsRead: async () => {
+    await api.put('/notifications/read-all')
+    set((state) => ({
+      notifications: state.notifications.map((n) => ({ ...n, is_read: 1 })),
+      unreadCount: 0
+    }))
+  },
+
+  // ============ Analytics ============
+  recordPageView: async (pageId, durationSeconds) => {
+    try {
+      await api.post(`/pages/${pageId}/views`, { duration_seconds: durationSeconds })
+    } catch (e) {
+      // Silently fail for analytics
+    }
+  },
+
+  fetchPageStats: async (pageId) => {
+    const { data } = await api.get(`/pages/${pageId}/stats`)
+    return data
+  },
+
+  fetchPageViewers: async (pageId) => {
+    const { data } = await api.get(`/pages/${pageId}/viewers`)
+    return data
   },
 }))

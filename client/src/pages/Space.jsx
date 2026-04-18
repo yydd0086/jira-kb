@@ -139,10 +139,7 @@ export default function Space() {
           </div>
           <h2 className="text-lg font-semibold text-text-primary mb-2 font-display">No pages yet</h2>
           <p className="text-secondary text-sm mb-5">Create your first page to start documenting</p>
-          <button
-            onClick={() => setShowNewPage(true)}
-            className="btn-primary"
-          >
+          <button onClick={() => setShowNewPage(true)} className="btn-primary">
             Create first page
           </button>
         </div>
@@ -159,7 +156,7 @@ function PageItem({ page, childPages, getChildPages, onDelete, depth }) {
     <div>
       <div className="bg-white border border-border rounded-xl p-4 hover:shadow-card transition-all group">
         <div className="flex items-center gap-3">
-          {childPages.length > 0 && (
+          {childPages.length > 0 ? (
             <button
               onClick={() => setExpanded(!expanded)}
               className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors"
@@ -173,8 +170,9 @@ function PageItem({ page, childPages, getChildPages, onDelete, depth }) {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
               </svg>
             </button>
+          ) : (
+            <span className="w-8" />
           )}
-          {childPages.length === 0 && <span className="w-8" />}
 
           <span className="text-lg">📄</span>
 
