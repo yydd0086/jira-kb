@@ -1,4 +1,4 @@
-# Jira KB - 知识库管理系统
+# KB Pang - 知识库管理系统
 
 ## 1. Concept & Vision
 
@@ -98,10 +98,38 @@
 - 空间级权限：每个空间可单独设置访问级别
 - 页面级权限：覆盖空间默认设置
 
-### 4.6 其他
+### 4.6 评论与通知
+- 页面评论：支持嵌套回复、@提及、软删除
+- 通知中心：评论通知、@提及通知、空间邀请通知、页面更新通知
+- 未读计数：通知铃铛实时显示未读数量
+
+### 4.7 模板系统
+- 系统模板：空白页、日报、会议记录、需求文档
+- 空间级模板：管理员可创建自定义模板
+- 创建页面时可选模板，快速填充内容
+
+### 4.8 页面统计与访问分析
+- 页面浏览量、唯一访客数
+- 页面最近访问时间
+- 访客列表（含浏览次数）
+
+### 4.9 Webhook 集成
+- 支持飞书、钉钉 Webhook
+- 事件类型：评论、@提及、页面更新
+- 触发日志记录
+
+### 4.10 实时协作（规划中）
+- 多人同时编辑：Socket.IO 实时同步
+- 在线用户展示：协作者头像/颜色标识
+- 协同光标：显示他人编辑位置
+
+### 4.11 审计日志
+- 记录关键操作（登录、页面创建/更新/删除、成员变更）
+- 支持按空间/时间筛选
+
+### 4.12 其他
 - 暗黑模式切换
-- 页面评论（TODO）
-- 导出 PDF/Markdown（TODO）
+- 导出 PDF/Markdown
 
 ## 5. Component Inventory
 
@@ -149,6 +177,7 @@
 - **样式:** Tailwind CSS
 - **编辑器:** TipTap (基于 ProseMirror)
 - **HTTP:** Axios
+- **实时通信:** Socket.IO
 
 ### Backend
 - **Runtime:** Node.js 18+
@@ -157,6 +186,8 @@
 - **ORM:** Knex.js (查询构建器)
 - **认证:** JWT (jsonwebtoken)
 - **密码加密:** bcrypt
+- **实时通信:** Socket.IO
+- **PDF生成:** pdfkit
 
 ### Data Model
 
@@ -204,6 +235,70 @@ SpaceMembers
 - user_id (FK -> users)
 - role (admin/editor/viewer)
 - created_at
+
+PageTemplates
+- id (PK)
+- space_id (FK -> spaces, nullable for system templates)
+- name
+- description
+- icon (emoji)
+- content (JSON - TipTap文档)
+- created_by (FK -> users)
+- is_system (boolean)
+- created_at
+- updated_at
+
+PageComments
+- id (PK)
+- page_id (FK -> pages)
+- parent_id (FK -> page_comments, nullable for root comments)
+- content
+- mentions (JSON array of user IDs)
+- created_by (FK -> users)
+- created_at
+- updated_at
+- deleted_at (soft delete)
+
+Notifications
+- id (PK)
+- user_id (FK -> users)
+- type (comment/mention/page_update/space_invite/system)
+- title
+- body
+- link
+- is_read (boolean)
+- created_at
+
+PageViews
+- id (PK)
+- page_id (FK -> pages)
+- user_id (FK -> users, nullable for anonymous)
+- duration_seconds
+- created_at
+
+PageStats
+- page_id (PK, FK -> pages)
+- view_count
+- unique_viewers
+- last_viewed_at
+
+SpaceWebhooks
+- id (PK)
+- space_id (FK -> spaces)
+- provider (feishu/dingtalk)
+- webhook_url
+- secret
+- enabled (boolean)
+- events (JSON array)
+- created_at
+
+WebhookLogs
+- id (PK)
+- webhook_id (FK -> space_webhooks)
+- event
+- payload (JSON)
+- success (boolean)
+- created_at
 ```
 
 ### API Endpoints
@@ -233,3 +328,39 @@ SpaceMembers
 
 **Search**
 - GET    /api/search?q=keyword
+
+**Templates**
+- GET    /api/templates
+- GET    /api/templates/:id
+- POST   /api/templates
+- PUT    /api/templates/:id
+- DELETE /api/templates/:id
+
+**Comments**
+- GET    /api/pages/:pageId/comments
+- POST   /api/pages/:pageId/comments
+- GET    /api/pages/:pageId/comments/count
+- PUT    /api/comments/:id
+- DELETE /api/comments/:id
+
+**Notifications**
+- GET    /api/notifications
+- GET    /api/notifications/count
+- PUT    /api/notifications/:id/read
+- PUT    /api/notifications/read-all
+- DELETE /api/notifications/:id
+
+**Analytics**
+- POST   /api/pages/:pageId/record-view
+- GET    /api/pages/:pageId/stats
+- GET    /api/pages/:pageId/viewers
+
+**Webhooks**
+- GET    /api/spaces/:spaceId/webhooks
+- POST   /api/spaces/:spaceId/webhooks
+- PUT    /api/webhooks/:id
+- DELETE /api/webhooks/:id
+- POST   /api/webhooks/:id/test
+
+**Audit Logs**
+- GET    /api/audit_logs
