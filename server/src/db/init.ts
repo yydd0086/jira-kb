@@ -97,12 +97,12 @@ try {
 // Create default admin account (if not exists)
 const adminExists = db.prepare("SELECT id FROM users WHERE role = 'admin'").get();
 if (!adminExists) {
-  const passwordHash = bcrypt.hashSync('admin123', 10);
+  const passwordHash = bcrypt.hashSync('admin123!', 10);
   db.prepare(`
     INSERT INTO users (id, username, email, password_hash, role)
     VALUES (?, ?, ?, ?, ?)
   `).run(uuidv4(), 'admin', 'admin@KBPang.com', passwordHash, 'admin');
-  console.log('  ✅ Default admin created: admin@KBPang.com / admin123');
+  console.log('  ✅ Default admin created: admin@KBPang.com / admin123!');
 }
 
 console.log('✅ Database initialization complete!');

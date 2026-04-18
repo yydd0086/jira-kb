@@ -33,12 +33,12 @@ async function setup() {
     // Create default admin if not exists
     const adminCheck = await client.query("SELECT id FROM users WHERE email = 'admin@jirakb.com'");
     if (adminCheck.rows.length === 0) {
-      const passwordHash = bcrypt.hashSync('admin123', 10);
+      const passwordHash = bcrypt.hashSync('admin123!', 10);
       await client.query(
         "INSERT INTO users (id, username, email, password_hash, role) VALUES (gen_random_uuid(), 'admin', 'admin@jirakb.com', $1, 'admin')",
         [passwordHash]
       );
-      console.log('✅ Default admin created: admin@jirakb.com / admin123');
+      console.log('✅ Default admin created: admin@jirakb.com / admin123!');
     } else {
       console.log('ℹ️  Admin user already exists');
     }

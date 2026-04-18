@@ -121,3 +121,58 @@ export interface JwtPayload {
   role: 'admin' | 'member';
   current_space_id?: string;
 }
+
+// ============ Phase 1 Types ============
+
+export interface PageTemplate {
+  id: string;
+  space_id: string | null;
+  name: string;
+  description: string;
+  icon: string;
+  content: string;
+  created_by: string;
+  author_name?: string;
+  is_system: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PageComment {
+  id: string;
+  page_id: string;
+  parent_id: string | null;
+  content: string;
+  mentions: string;
+  created_by: string;
+  author_name?: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+  replies?: PageComment[];
+}
+
+export interface Notification {
+  id: string;
+  user_id: string;
+  type: 'comment' | 'mention' | 'page_update' | 'space_invite' | 'system';
+  title: string;
+  body: string;
+  link: string;
+  is_read: number;
+  created_at: string;
+}
+
+export interface PageViewStats {
+  page_id: string;
+  view_count: number;
+  unique_viewers: number;
+  last_viewed_at: string | null;
+}
+
+export interface PageViewer {
+  user_id: string;
+  username: string;
+  view_count: number;
+  last_viewed_at: string;
+}
